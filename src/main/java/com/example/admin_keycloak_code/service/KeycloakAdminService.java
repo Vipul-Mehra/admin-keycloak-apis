@@ -15,21 +15,24 @@ public interface KeycloakAdminService {
     void createRealm(String realmName, String token);
 
 //    void createRealm(String realmName);
-    List<Map<String, Object>> getAllRealms();
+    List<Map<String, Object>> getAllRealms(String token);
 
     // Client APIs
-    void createClient(String realm, String clientId, boolean isPublicClient);
-    List<Map<String, Object>> getAllClients(String realm);
+    void createClient(String realm, String clientId, boolean isPublicClient, String token);
+    List<Map<String, Object>> getAllClients(String realm, String token);
 
     // User APIs
-    String createUser(String realm, Map<String, Object> userPayload);
-    List<Map<String, Object>> getAllUsers(String realm);
+    String createUser(String realm,String token, Map<String, Object> userPayload);
+    List<Map<String, Object>> getAllUsers(String realm,String token);
 
     // Role APIs
-    void createClientRole(String realm, String clientId, String clientSecret, String roleName);
-    void createRealmRole(String realm, String clientId, String clientSecret, String roleName);
-    List<Map<String, Object>> getAllRoles(String realm, String clientId);
+    void createClientRole(String realm, String clientId, String clientSecret, String roleName,String token);
+    void createRealmRole(String realm, String roleName, String clientId, String token);
+
+    List<Map<String, Object>> getAllRoles(String realm, String clientId,String token);
 
     // Role Assignment APIs
-    void assignClientRoleToUser(String realm, String userId, String clientId, String roleId, String roleName);
+    void assignClientRoleToUser(String realm, String userId, String clientId, String roleId, String roleName,String token);
+
+    String getClientSecret(String realm, String clientId, String token);
 }

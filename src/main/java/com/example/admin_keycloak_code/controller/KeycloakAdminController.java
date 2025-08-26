@@ -44,40 +44,49 @@ public class KeycloakAdminController {
         return ResponseEntity.ok("Realm created successfully");
     }
 
-
-
     @GetMapping("/realms")
-    public ResponseEntity<List<Map<String, Object>>> getRealms() {
-        return ResponseEntity.ok(adminService.getAllRealms());
-    }
+    public ResponseEntity<List<Map<String, Object>>> getRealms(
+            @RequestHeader("Authorization") String authorizationHeader) {
 
-    // Client APIs
+        // Remove "Bearer " prefix to get just the token
+        String token = authorizationHeader.replace("Bearer ", "");
+        return ResponseEntity.ok(adminService.getAllRealms(token));
+    }
+    // Client APIss
 
     @PostMapping("/clients")
-    public ResponseEntity<Void> createClient(
+    public ResponseEntity<String> createClient(
             @RequestParam String realm,
             @RequestParam String clientId,
-            @RequestParam boolean publicClient) {
-        adminService.createClient(realm, clientId, publicClient);
+            @RequestParam boolean publicClient,
+            @RequestHeader("Authorization") String authorizationHeader) {
+
+        // Extract token from header (remove "Bearer " prefix)
+        String token = authorizationHeader.replace("Bearer ", "");
+        adminService.createClient(realm, clientId, publicClient,token);
         return ResponseEntity.ok().build();
     }
 
     @GetMapping("/clients")
-    public ResponseEntity<List<Map<String, Object>>> getClients(@RequestParam String realm) {
-        return ResponseEntity.ok(adminService.getAllClients(realm));
+    public ResponseEntity<List<Map<String, Object>>> getClients(@RequestParam String realm,
+                                                                @RequestHeader("Authorization") String authorizationHeader) {
+        String token = authorizationHeader.replace("Bearer ", "");
+        return ResponseEntity.ok(adminService.getAllRealms(token));
     }
 
     // User APIs
 
     @PostMapping("/users")
-    public ResponseEntity<String> createUser(@RequestParam String realm, @RequestBody Map<String, Object> userPayload) {
-        String response = adminService.createUser(realm, userPayload);
+    public ResponseEntity<String> createUser(@RequestParam String realm, @RequestHeader("Authorization") String authorizationHeader, @RequestBody Map<String, Object> userPayload) {
+        String token = authorizationHeader.replace("Bearer ", "");
+        String response = adminService.createUser(realm,token, userPayload);
         return ResponseEntity.ok(response);
     }
 
     @GetMapping("/users")
-    public ResponseEntity<List<Map<String, Object>>> getUsers(@RequestParam String realm) {
-        return ResponseEntity.ok(adminService.getAllUsers(realm));
+    public ResponseEntity<List<Map<String, Object>>> getUsers(@RequestParam String realm,@RequestHeader("Authorization") String authorizationHeader) {
+        String token = authorizationHeader.replace("Bearer ", "");
+        return ResponseEntity.ok(adminService.getAllUsers(realm,token));
     }
 
     // Role APIs
@@ -87,26 +96,41 @@ public class KeycloakAdminController {
             @RequestParam String realm,
             @RequestParam String clientId,
             @RequestParam String clientSecret,
-            @RequestParam String roleName) {
-        adminService.createClientRole(realm, clientId, clientSecret, roleName);
+            @RequestParam String roleName,
+            @RequestHeader("Authorization") String authorizationHeader) {
+        String token = authorizationHeader.replace("Bearer ", "");
+        adminService.createClientRole(realm, clientId, clientSecret, roleName,token);
         return ResponseEntity.ok().build();
     }
 
     @PostMapping("/roles/realm")
-    public ResponseEntity<Void> createRealmRole(
+    public ResponseEntity<Map<String, Object>> createRealmRole(
             @RequestParam String realm,
+            @RequestParam String roleName,
             @RequestParam String clientId,
-            @RequestParam String clientSecret,
-            @RequestParam String roleName) {
-        adminService.createRealmRole(realm, clientId, clientSecret, roleName);
-        return ResponseEntity.ok().build();
+            @RequestHeader("Authorization") String authorizationHeader) {
+
+        String token = authorizationHeader.replaceFirst("(?i)^Bearer\\s+", "").trim();
+        adminService.createRealmRole(realm, roleName, clientId, token);
+
+        return ResponseEntity.ok(Map.of(
+                "message", "Realm role created successfully (if it did not already exist)",
+                "realm", realm,
+                "roleName", roleName,
+                "clientId", clientId
+        ));
     }
+
+
+
 
     @GetMapping("/roles")
     public ResponseEntity<List<Map<String, Object>>> getRoles(
             @RequestParam String realm,
-            @RequestParam String clientId) {
-        return ResponseEntity.ok(adminService.getAllRoles(realm, clientId));
+            @RequestParam String clientId,
+            @RequestHeader("Authorization") String authorizationHeader) {
+        String token = authorizationHeader.replaceFirst("(?i)^Bearer\\s+", "").trim();
+        return ResponseEntity.ok(adminService.getAllRoles(realm, clientId,token));
     }
 
     // Role assignment
@@ -117,8 +141,23 @@ public class KeycloakAdminController {
             @RequestParam String userId,
             @RequestParam String clientId,
             @RequestParam String roleId,
-            @RequestParam String roleName) {
-        adminService.assignClientRoleToUser(realm, userId, clientId, roleId, roleName);
+            @RequestParam String roleName,
+            @RequestHeader("Authorization") String authorizationHeader) {
+        String token = authorizationHeader.replace("Bearer ", "");
+        adminService.assignClientRoleToUser(realm, userId, clientId, roleId, roleName, token);
         return ResponseEntity.ok().build();
+    }
+
+    @GetMapping("/client-secret")
+    public ResponseEntity<String> getClientSecret(
+            @RequestParam String realm,
+            @RequestParam String clientId,
+            @RequestHeader("Authorization") String authorizationHeader) {
+
+        // Remove "Bearer " prefix from header
+        String token = authorizationHeader.replaceFirst("(?i)^Bearer\\s+", "").trim();
+
+        String secret = adminService.getClientSecret(realm, clientId, token);
+        return ResponseEntity.ok(secret);
     }
 }

@@ -10,10 +10,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.HashMap;
@@ -80,7 +82,7 @@ public class KeycloakAdminServiceImpl implements KeycloakAdminService {
                 "enabled", true
         );
 
-        log.info("Using passed admin token: {}", token);
+
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
@@ -98,11 +100,11 @@ public class KeycloakAdminServiceImpl implements KeycloakAdminService {
 
 
     @Override
-    public List<Map<String, Object>> getAllRealms() {
+    public List<Map<String, Object>> getAllRealms(String token) {
         String url = config.getBaseUrl() + "/admin/realms";
 
         HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth(getAdminToken());
+        headers.setBearerAuth(token);
 
         HttpEntity<Void> entity = new HttpEntity<>(headers);
         ResponseEntity<String> response = restTemplate.exchange(url, HttpMethod.GET, entity, String.class);
@@ -117,7 +119,7 @@ public class KeycloakAdminServiceImpl implements KeycloakAdminService {
 
     // === Client ===
     @Override
-    public void createClient(String realm, String clientId, boolean isPublicClient) {
+    public void createClient(String realm, String clientId, boolean isPublicClient ,String token) {
         String url = config.getBaseUrl() + "/admin/realms/" + realm + "/clients";
 
         Map<String, Object> body = new HashMap<>();
@@ -126,9 +128,11 @@ public class KeycloakAdminServiceImpl implements KeycloakAdminService {
         body.put("protocol", "openid-connect");
         body.put("publicClient", isPublicClient);
 
+        log.info("Using passed admin token: {}", token);
+
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.setBearerAuth(getAdminToken());
+        headers.setBearerAuth(token);
 
         HttpEntity<Map<String, Object>> entity = new HttpEntity<>(body, headers);
 
@@ -140,11 +144,11 @@ public class KeycloakAdminServiceImpl implements KeycloakAdminService {
     }
 
     @Override
-    public List<Map<String, Object>> getAllClients(String realm) {
+    public List<Map<String, Object>> getAllClients(String realm, String token) {
         String url = config.getBaseUrl() + "/admin/realms/" + realm + "/clients";
 
         HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth(getAdminToken());
+        headers.setBearerAuth(token);
 
         HttpEntity<Void> entity = new HttpEntity<>(headers);
         ResponseEntity<String> response = restTemplate.exchange(url, HttpMethod.GET, entity, String.class);
@@ -159,14 +163,16 @@ public class KeycloakAdminServiceImpl implements KeycloakAdminService {
 
     // === User ===
     @Override
-    public String createUser(String realm, Map<String, Object> userPayload) {
+    public String createUser(String realm,String token, Map<String, Object> userPayload) {
         String url = config.getBaseUrl() + "/admin/realms/" + realm + "/users";
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.setBearerAuth(getAdminToken());
+        headers.setBearerAuth(token);
 
         try {
+            userPayload.put("emailVerified", true);
+            userPayload.put("enabled", true);
             String jsonBody = objectMapper.writeValueAsString(userPayload);
             HttpEntity<String> entity = new HttpEntity<>(jsonBody, headers);
             ResponseEntity<String> response = restTemplate.exchange(url, HttpMethod.POST, entity, String.class);
@@ -184,11 +190,11 @@ public class KeycloakAdminServiceImpl implements KeycloakAdminService {
     }
 
     @Override
-    public List<Map<String, Object>> getAllUsers(String realm) {
+    public List<Map<String, Object>> getAllUsers(String realm, String token) {
         String url = config.getBaseUrl() + "/admin/realms/" + realm + "/users";
 
         HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth(getAdminToken());
+        headers.setBearerAuth(token);
 
         HttpEntity<Void> entity = new HttpEntity<>(headers);
         ResponseEntity<String> response = restTemplate.exchange(url, HttpMethod.GET, entity, String.class);
@@ -204,17 +210,17 @@ public class KeycloakAdminServiceImpl implements KeycloakAdminService {
     // === Roles ===
 
     @Override
-    public void createClientRole(String realm, String clientId, String clientSecret, String roleName) {
+    public void createClientRole(String realm, String clientId, String clientSecret, String roleName,String token) {
         try {
-            String accessToken = getClientCredentialsToken(realm, clientId, clientSecret);
-            String clientUUID = getClientUUID(realm, clientId, accessToken);
+//            String accessToken = getClientCredentialsToken(realm, clientId, clientSecret);
+            String clientUUID = getClientUUID(realm, clientId, token);
 
             String roleUrl = config.getBaseUrl() + "/admin/realms/" + realm + "/clients/" + clientUUID + "/roles";
 
             HttpHeaders headers = new HttpHeaders();
-            headers.setBearerAuth(accessToken);
+            headers.setBearerAuth(token);
             headers.setContentType(MediaType.APPLICATION_JSON);
-
+            System.out.println("clientrole token" + token);
             Map<String, String> rolePayload = Map.of(
                     "name", roleName,
                     "description", "Role for client " + clientId
@@ -235,47 +241,57 @@ public class KeycloakAdminServiceImpl implements KeycloakAdminService {
         }
     }
 
-    @Override
-    public void createRealmRole(String realm, String clientId, String clientSecret, String roleName) {
-        if (roleExists(realm, roleName, clientId, clientSecret)) {
-            return;
-        }
 
+    @Override
+    public void createRealmRole(String realm, String roleName, String clientId, String adminToken) {
         try {
-            String url = config.getBaseUrl() + "/admin/realms/" + realm + "/roles";
-            String token = getClientCredentialsToken(realm, clientId, clientSecret);
+            // Step 1: Fetch client secret (kept for your other logic, even if not needed here)
+            String clientSecret = getClientSecret(realm, clientId, adminToken);
+            log.info("Fetched client secret for '{}': {}****", clientId,
+                    clientSecret != null && clientSecret.length() > 4
+                            ? clientSecret.substring(0, 4) : "N/A");
+
+            // Step 2: Check if the realm role already exists
+            if (roleExists(realm, roleName, adminToken)) {
+                log.info("Role '{}' already exists in realm '{}'", roleName, realm);
+                return;
+            }
+
+            // Step 3: Create the realm role using admin token
+            String url = String.format("%s/admin/realms/%s/roles", config.getBaseUrl(), realm);
 
             HttpHeaders headers = new HttpHeaders();
-            headers.setBearerAuth(token);
+            headers.setBearerAuth(adminToken); // Only admin token needed here
             headers.setContentType(MediaType.APPLICATION_JSON);
 
             Map<String, String> rolePayload = Map.of(
                     "name", roleName,
-                    "description", "Realm-level role"
+                    "description", "Realm-level role created dynamically"
             );
 
-            String jsonBody = objectMapper.writeValueAsString(rolePayload);
-            HttpEntity<String> entity = new HttpEntity<>(jsonBody, headers);
-
+            HttpEntity<Map<String, String>> entity = new HttpEntity<>(rolePayload, headers);
             ResponseEntity<String> response = restTemplate.postForEntity(url, entity, String.class);
 
-            if (!response.getStatusCode().is2xxSuccessful()) {
-                log.error("Failed to create realm role: status={}, body={}", response.getStatusCode(), response.getBody());
-                throw new RuntimeException("Failed to create realm role: " + response.getStatusCode() + " " + response.getBody());
+            if (response.getStatusCode().is2xxSuccessful()) {
+                log.info("Realm role '{}' created successfully in realm '{}'", roleName, realm);
+            } else {
+                throw new RuntimeException("Failed to create realm role: " +
+                        response.getStatusCode() + " " + response.getBody());
             }
+
         } catch (Exception e) {
-            log.error("Failed to create realm role", e);
+            log.error("Error creating realm role '{}' in realm '{}'", roleName, realm, e);
             throw new RuntimeException("Failed to create realm role", e);
         }
     }
 
     @Override
-    public List<Map<String, Object>> getAllRoles(String realm, String clientId) {
-        String clientUUID = getClientUUID(realm, clientId, getAdminToken());
+    public List<Map<String, Object>> getAllRoles(String realm, String clientId, String token) {
+        String clientUUID = getClientUUID(realm, clientId, token);
         String url = config.getBaseUrl() + "/admin/realms/" + realm + "/clients/" + clientUUID + "/roles";
 
         HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth(getAdminToken());
+        headers.setBearerAuth(token);
 
         HttpEntity<Void> entity = new HttpEntity<>(headers);
         ResponseEntity<String> response = restTemplate.exchange(url, HttpMethod.GET, entity, String.class);
@@ -291,9 +307,9 @@ public class KeycloakAdminServiceImpl implements KeycloakAdminService {
     // === Role Assignment ===
 
     @Override
-    public void assignClientRoleToUser(String realm, String userId, String clientId, String roleId, String roleName) {
+    public void assignClientRoleToUser(String realm, String userId, String clientId, String roleId, String roleName,String token) {
         // Use client UUID here instead of clientId string
-        String clientUUID = getClientUUID(realm, clientId, getAdminToken());
+        String clientUUID = getClientUUID(realm, clientId, token);
 
         String url = config.getBaseUrl() + "/admin/realms/" + realm + "/users/" + userId + "/role-mappings/clients/" + clientUUID;
 
@@ -303,7 +319,7 @@ public class KeycloakAdminServiceImpl implements KeycloakAdminService {
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.setBearerAuth(getAdminToken());
+        headers.setBearerAuth(token);
 
         HttpEntity<List<Map<String, Object>>> entity = new HttpEntity<>(roles, headers);
         ResponseEntity<String> response = restTemplate.postForEntity(url, entity, String.class);
@@ -335,19 +351,22 @@ public class KeycloakAdminServiceImpl implements KeycloakAdminService {
         }
     }
 
-    private boolean roleExists(String realm, String roleName, String clientId, String clientSecret) {
-        String url = config.getBaseUrl() + "/admin/realms/" + realm + "/roles/" + roleName;
-        String token = getClientCredentialsToken(realm, clientId, clientSecret);
-
-        HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth(token);
-        HttpEntity<Void> entity = new HttpEntity<>(headers);
-
+    private boolean roleExists(String realm, String roleName, String adminToken) {
         try {
-            restTemplate.exchange(url, HttpMethod.GET, entity, String.class);
-            return true;
+            String url = String.format("%s/admin/realms/%s/roles/%s",
+                    config.getBaseUrl(), realm, roleName);
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setBearerAuth(adminToken);
+            HttpEntity<Void> entity = new HttpEntity<>(headers);
+
+            ResponseEntity<String> response = restTemplate.exchange(url, HttpMethod.GET, entity, String.class);
+            return response.getStatusCode().is2xxSuccessful();
+
+        } catch (HttpClientErrorException.NotFound e) {
+            return false; // Role doesn't exist
         } catch (Exception e) {
-            return false;
+            throw new RuntimeException("Failed to check role existence", e);
         }
     }
 
@@ -371,6 +390,42 @@ public class KeycloakAdminServiceImpl implements KeycloakAdminService {
         } catch (Exception e) {
             log.error("Failed to get client credentials token", e);
             throw new RuntimeException("Failed to get client credentials token", e);
+        }
+    }
+
+//    get puublic client secret
+
+    public String getClientSecret(String realm, String clientId, String adminToken) {
+        try {
+            // Get client UUID first
+            String clientUrl = String.format("%s/admin/realms/%s/clients?clientId=%s",
+                    config.getBaseUrl(), realm, clientId);
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setBearerAuth(adminToken);
+            HttpEntity<Void> entity = new HttpEntity<>(headers);
+
+            ResponseEntity<String> response = restTemplate.exchange(clientUrl, HttpMethod.GET, entity, String.class);
+            JsonNode clientArray = objectMapper.readTree(response.getBody());
+
+            if (clientArray.isEmpty()) {
+                throw new RuntimeException("Client not found: " + clientId);
+            }
+
+            String clientUuid = clientArray.get(0).get("id").asText();
+
+            // Now get client secret
+            String secretUrl = String.format("%s/admin/realms/%s/clients/%s/client-secret",
+                    config.getBaseUrl(), realm, clientUuid);
+
+            ResponseEntity<String> secretResponse = restTemplate.exchange(secretUrl, HttpMethod.GET, entity, String.class);
+            JsonNode secretNode = objectMapper.readTree(secretResponse.getBody());
+
+            return secretNode.get("value").asText();
+
+        } catch (Exception e) {
+            log.error("Failed to fetch client secret for '{}'", clientId, e);
+            throw new RuntimeException("Failed to fetch client secret", e);
         }
     }
 }
